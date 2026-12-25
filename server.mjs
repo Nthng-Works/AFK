@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createBilling} from './lib/billing.mjs';
 import {readFile,mkdir,rm} from 'node:fs/promises';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
@@ -14,7 +15,8 @@ const db=openStore(dataDir),manager=new SessionManager(db,{dataDir,tokenKey,max:
 const origin=process.env.PUBLIC_ORIGIN||'http://localhost:4175',secure=origin.startsWith('https:'),port=Number(process.env.PORT)||4175;
 let stripe,prices={},billingReady=false,stripeWebhookSecret;
 let features;
-function reloadIntegrations(){const c=features?.secrets().stripe||{};const key=process.env.STRIPE_SECRET_KEY||c.secretKey;stripe=key?new Stripe(key):null;prices={plus:process.env.STRIPE_PRICE_PLUS||c.pricePlus,pro:process.env.STRIPE_PRICE_PRO||c.pricePro,plusAnnual:process.env.STRIPE_PRICE_PLUS_ANNUAL||c.pricePlusAnnual,proAnnual:process.env.STRIPE_PRICE_PRO_ANNUAL||c.priceProAnnual,slot:process.env.STRIPE_PRICE_SLOT||c.priceSlot,gift:process.env.STRIPE_PRICE_GIFT||c.priceGift};stripeWebhookSecret=process.env.STRIPE_WEBHOOK_SECRET||c.webhookSecret;billingReady=!!(stripe&&stripeWebhookSecret&&prices.plus&&prices.pro);}
+let billing;
+function reloadIntegrations(){const c=features?.secrets().stripe||{};const key=process.env.STRIPE_SECRET_KEY||c.secretKey;stripe=key?new Stripe(key,{timeout:10000,maxNetworkRetries:1}):null;prices={plus:process.env.STRIPE_PRICE_PLUS||c.pricePlus,pro:process.env.STRIPE_PRICE_PRO||c.pricePro,plusAnnual:process.env.STRIPE_PRICE_PLUS_ANNUAL||c.pricePlusAnnual,proAnnual:process.env.STRIPE_PRICE_PRO_ANNUAL||c.priceProAnnual,slot:process.env.STRIPE_PRICE_SLOT||c.priceSlot,gift:process.env.STRIPE_PRICE_GIFT||c.priceGift};stripeWebhookSecret=process.env.STRIPE_WEBHOOK_SECRET||c.webhookSecret;billingReady=!!(stripe&&stripeWebhookSecret&&prices.plus&&prices.pro);}
 const rates=new Map();
 function limit(key,max,windowMs){const now=Date.now();let r=rates.get(key);if(!r||r.until<=now){r={count:0,until:now+windowMs};rates.set(key,r);}if(++r.count>max)throw Object.assign(Error('Too many requests. Try again later.'),{status:429});}
 setInterval(()=>{const now=Date.now();for(const [k,v]of rates)if(v.until<now)rates.delete(k);db.prepare('DELETE FROM logins WHERE expires<?').run(now);},60000).unref();
@@ -29,6 +31,7 @@ function requireAdmin(u){if(u.role!=='admin')throw fail('Administrator access re
 function text(value,min,max,label){if(typeof value!=='string'||value.trim().length<min||value.length>max)throw fail('Invalid '+label+'.');return value.trim();}
 async function syncSubscription(subscriptionId){const subscription=await stripe.subscriptions.retrieve(subscriptionId);const userId=subscription.metadata.afkUserId;if(!userId)return;const item=subscription.items.data[0],active=['active','trialing'].includes(subscription.status),price=item?.price.id;const matched=Object.keys(prices).find(p=>prices[p]===price)||'free';const plan=active?(matched.startsWith('plus')?'plus':matched.startsWith('pro')?'pro':'free'):'free';db.prepare('UPDATE users SET plan=?,customer=?,subscription=?,slot_override=? WHERE id=?').run(plan,String(subscription.customer),subscription.id,active&&matched==='slot'?Math.min(32,Math.max(1,item.quantity||1)):null,userId);manager.enforce(userId);}
 features=createFeatures({db,manager,tokenKey,dataDir,origin,json,body,limit,loginCookie,reloadIntegrations,getStripe:()=>({stripe,prices,billingReady})});reloadIntegrations();
+billing=createBilling({getStripe:()=>({stripe,prices,billingReady}),json,body,limit,origin,manager,audit:(...args)=>features.audit(...args)});
 const app=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
@@ -52,6 +55,7 @@ const app=http.createServer(async(req,res)=>{
    const u=login(req);if(!u)throw fail('Sign in to your workspace.',401);
    if(u.suspended)throw fail('This workspace is suspended.',403);
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
+   if(await billing(req,res,path,method,u))return;
    if(await features.authenticated(req,res,path,method,u))return;
    if(path==='/api/state'&&method==='GET'){
     const sessions=features.publicSessions(u.id).map(s=>({...s,auth:manager.auth.get(s.id)||null,authProgress:manager.authProgress.get(s.id)||null}));

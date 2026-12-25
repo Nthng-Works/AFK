@@ -1,3 +1,4 @@
+import {installBilling} from './billing.js';
 import {startRegistration,startAuthentication} from '@simplewebauthn/browser';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const A=()=>window.afk,S=()=>window.afk?.state,api=(...args)=>A().api(...args),toast=t=>A().toast(t),refresh=()=>A().refresh();
@@ -102,4 +103,4 @@ document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='`'){e.preventDefa
 document.addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;activeView='';$('#features-view').hidden=true;if(b.dataset.view==='plans')extraBilling().catch(err=>toast(err.message));});
 window.addEventListener('afk-state',syncState);
 window.afkFeatures={admin,renderLogs,reset(){activeView='';supportId=null;selected.clear();popup.close();popup.innerHTML='';$('#admin-root')?.replaceChildren();$('#features-view')?.replaceChildren();worldCleanup?.();},mfa:challenge=>new Promise((resolve,reject)=>{modal('Two-factor verification',form('login-mfa',field('Authenticator or recovery code','code')+submit('Verify and sign in')));forms['login-mfa']=async d=>{await api('/auth/mfa','POST',{challenge,code:d.code});popup.close();resolve();};popup.addEventListener('cancel',()=>reject(Error('Sign-in cancelled.')),{once:true});})};
-function boot(){if(!window.afk){setTimeout(boot,20);return;}ensureShell();if(S())syncState();recoveryHash();window.addEventListener('hashchange',recoveryHash);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});}boot();
+function boot(){if(!window.afk){setTimeout(boot,20);return;}ensureShell();installBilling();if(S())syncState();recoveryHash();window.addEventListener('hashchange',recoveryHash);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});}boot();
