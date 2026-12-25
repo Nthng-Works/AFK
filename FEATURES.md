@@ -1,3 +1,7 @@
+# Current scope
+
+Command Palette, Community, Teams, and the separate Sessions page were removed at the owner’s request. Session search and bulk controls are on Overview. The table below records the earlier feature implementation; rows 24–27 and team sharing are no longer part of the current UI.
+
 # Implementation map for the 48 ideas
 
 All rows below have code and a user/admin entry point. “Configured integration” means an external account, key, destination, device approval, or extra host is still required; none is silently simulated. Payments, mail delivery, live Discord installation, off-server upload, and additional worker hosts cannot be end-to-end verified without those resources.
