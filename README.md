@@ -59,3 +59,7 @@ Database backups contain workspace password hashes and chat logs; protect them. 
 The connection layer validates all resolved destinations, rejects local/private/reserved addresses, and pins sockets to the validated IP, including version detection. Each worker is a separate child process with a heap cap. Public signup is enabled initially; before a larger launch, configure and test SMTP verification/recovery, Discord, Stripe, off-host backups and any additional regional hosts. These are integrated but need operator-provided accounts and keys. No anti-kick movement, ban bypass, farming automation, or world interaction is enabled by default.
 
 See [FEATURES.md](FEATURES.md) for implementation status of all 48 ideas and [ADMIN-GUIDE.md](ADMIN-GUIDE.md) for user, Discord, SMTP, Stripe, passkey, region and backup setup. IDEAS.md retains the original roadmap for reference. Brand assets and palette follow the existing Nthng Works website.
+# Fabric account controller
+
+The client-only Minecraft 26.3 mod source is in [fabric-mod](fabric-mod/README.md). It adds an F8 account selector, selected-account movement/look/hotbar/action mirroring, chat commands and browser-based workspace linking. Its server bridge is included in this application. Deploy the application and restart existing workers before linking a client. The mod source is intentionally unbuilt and untested; follow its README when you are ready to build it.
+

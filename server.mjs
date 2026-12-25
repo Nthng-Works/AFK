@@ -1,4 +1,5 @@
 import {createGroupControl} from './lib/group-control.mjs';
+import {createModBridge} from './lib/mod-bridge.mjs';
 import {createVisualAssets} from './lib/visual-assets.mjs';
 import http from 'node:http';
 import {createBilling} from './lib/billing.mjs';
@@ -36,11 +37,13 @@ features=createFeatures({db,manager,tokenKey,dataDir,origin,json,body,limit,logi
 billing=createBilling({getStripe:()=>({stripe,prices,billingReady}),json,body,limit,origin,manager,audit:(...args)=>features.audit(...args)});
 const visualAssets=createVisualAssets({dataDir,limit});
 const groupControl=createGroupControl({db,manager,body,json,limit});
+const modBridge=createModBridge({db,manager,body,json,limit,origin});
 const app=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
   const url=new URL(req.url,origin),path=url.pathname,method=req.method;const clientIP=process.env.TRUST_PROXY==='1'?String(req.headers['x-afk-client-ip']||req.socket.remoteAddress):req.socket.remoteAddress;
   if(path==='/healthz')return json(res,{ok:true,service:'nthng-afk',commit:process.env.APP_COMMIT||'local'});
+  if(await modBridge.external(req,res,path,method,clientIP))return;
   if(method==='POST'&&['/api/discord/interactions','/api/agents/poll'].includes(path)){await features.handleExternal(req,res,path);return;}
   if(path==='/api/billing/webhook'&&method==='POST'){
    if(!billingReady)throw fail('Billing is not configured.',503);let event;try{event=stripe.webhooks.constructEvent(await body(req,true),req.headers['stripe-signature'],stripeWebhookSecret);}catch{throw fail('Invalid webhook signature.');}
@@ -59,6 +62,7 @@ const app=http.createServer(async(req,res)=>{
    const u=login(req);if(!u)throw fail('Sign in to your workspace.',401);
    if(u.suspended)throw fail('This workspace is suspended.',403);
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
+   if(await modBridge.authenticated(req,res,path,method,u))return;
    if(await visualAssets(req,res,path,method,u))return;
    if(await groupControl(req,res,path,method,u))return;
    if(await billing(req,res,path,method,u))return;
@@ -92,7 +96,7 @@ const app=http.createServer(async(req,res)=>{
    throw fail('API endpoint not found.',404);
   }
   if(!['GET','HEAD'].includes(method))throw fail('Method not allowed.',405);
-  const routes={'/entity-models-license.txt':'entity-models-license.txt','/terms':'terms.html','/terms/':'terms.html','/privacy':'privacy.html','/privacy/':'privacy.html','/legal.css':'legal.css','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg','/features.css':'features.css','/':'index.html','/styles.css':'styles.css','/live.css':'live.css','/app.js':'app.js','/wordmark.svg':'wordmark.svg'};const file=routes[path]||(/^\/assets\/[A-Za-z0-9_.-]+\.js$/.test(path)?path.slice(1):null);if(!file)throw fail('Not found.',404);const types={txt:'text/plain; charset=utf-8',html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};let content=await readFile(new URL('./public/'+file,import.meta.url));if(file==='index.html'){const revision=encodeURIComponent(process.env.APP_COMMIT||'local-v2');content=Buffer.from(content.toString().replace(/(src|href)="\/(app\.js|styles\.css|live\.css|features\.css|assets\/enhancements\.js|manifest\.webmanifest|icon\.svg)"/g,(_,attribute,asset)=>`${attribute}="/${asset}?v=${revision}"`));}res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'Cache-Control':'no-cache'});res.end(method==='HEAD'?undefined:content);
+  const routes={'/mod-link':'mod-link.html','/mod-link/':'mod-link.html','/entity-models-license.txt':'entity-models-license.txt','/terms':'terms.html','/terms/':'terms.html','/privacy':'privacy.html','/privacy/':'privacy.html','/legal.css':'legal.css','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg','/features.css':'features.css','/':'index.html','/styles.css':'styles.css','/live.css':'live.css','/app.js':'app.js','/wordmark.svg':'wordmark.svg'};const file=routes[path]||(/^\/assets\/[A-Za-z0-9_.-]+\.js$/.test(path)?path.slice(1):null);if(!file)throw fail('Not found.',404);const types={txt:'text/plain; charset=utf-8',html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};let content=await readFile(new URL('./public/'+file,import.meta.url));if(file==='index.html'){const revision=encodeURIComponent(process.env.APP_COMMIT||'local-v2');content=Buffer.from(content.toString().replace(/(src|href)="\/(app\.js|styles\.css|live\.css|features\.css|assets\/enhancements\.js|manifest\.webmanifest|icon\.svg)"/g,(_,attribute,asset)=>`${attribute}="/${asset}?v=${revision}"`));}res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'Cache-Control':'no-cache'});res.end(method==='HEAD'?undefined:content);
  }catch(e){if(!res.headersSent)json(res,{error:e.status?e.message:'The request could not be completed.'},e.status||500);else res.end();if(!e.status)console.error('Request failed:',e.code||e.name);}
 });
 app.requestTimeout=30000;app.headersTimeout=15000;

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "nthng-afk-controller",
+  "version": "${version}",
+  "name": "nthng AFK Controller",
+  "description": "Select your server-hosted AFK accounts and mirror controls from your Minecraft client.",
+  "authors": ["nthng works."],
+  "contact": {"homepage": "https://afk.nthngworks.dev", "sources": "https://github.com/Nthng-Works/AFK"},
+  "license": "LicenseRef-All-Rights-Reserved",
+  "environment": "client",
+  "entrypoints": {"client": ["dev.nthngworks.afk.AfkController"]},
+  "depends": {"fabricloader": ">=0.20.1", "minecraft": "~26.3", "java": ">=25", "fabric-api": ">=0.170.0+26.3"}
+}

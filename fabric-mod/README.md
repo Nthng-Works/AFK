@@ -1,0 +1,60 @@
+# nthng AFK Controller — Fabric 26.3
+
+Client-only source project for selecting Nthng AFK sessions and mirroring controls from your normal Minecraft client. The AFK accounts remain connected on the VPS. The mod uses a dedicated HTTPS controller bridge; no extra Minecraft server plugin is required.
+
+**This source has not been built or tested.** Building and testing are left to you as requested. No compiled JAR is included.
+
+## Requirements and building
+
+- Minecraft Java **26.3** with Fabric Loader **0.20.1 or later**.
+- Fabric API **0.170.0+26.3**.
+- JDK **25** for development. The included Gradle wrapper selects Gradle 9.9.4.
+- Versions follow Fabric's 26.3 example project. Loom is pinned to the example's `1.20-SNAPSHOT`; a snapshot can change upstream. Change `gradle.properties` if you prefer a specific compatible release.
+
+When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.1.0.jar`. Put it and Fabric API in your client's `mods` directory. Do not install the sources JAR.
+
+## Server integration must be deployed first
+
+The parent AFK application includes new `lib/mod-bridge.mjs`, `/mod-link`, and a worker `mirror` action in this change. Deploy the parent application, including its workers, before linking the mod. Existing workers need restarting to pick up the new action. Controller database tables are created automatically when the server starts. No mod build is part of the application deployment.
+
+The API origin is fixed to `https://afk.nthngworks.dev` in `BridgeClient.java`; change that constant for a separate development environment. The client follows no HTTP redirects and sends credentials only to that origin.
+
+## Use
+
+1. Join a world with your usual player account. Use **F8** or `/nthng` to open the controller.
+2. Click **Link workspace**. Your browser opens the website. Sign in normally, return to that page and approve the code displayed in Minecraft. Linking expires after ten minutes.
+3. Return to Minecraft. Linking finishes automatically. Click **Refresh**, then click the accounts you want selected, or **Select online**.
+4. Click **Mirror selected** and play normally. Selected accounts receive WASD, jumping, sneaking, sprinting, camera direction and hotbar selection five times a second. **F9** or `/nthng stop` disables mirroring immediately.
+5. **Actions ON** also mirrors attack/mine, interact/use/place and drop-one button presses. The server resolves interactions using each remote account's own crosshair and surroundings, not your player's entity IDs or coordinates. Mining stops when you release attack or movement frames expire. Use-item presses last 500 ms; sustained bow/shield/food use is not continuously mirrored yet.
+6. Send chat or server commands with the panel's text field or `/nthng chat <text>`. Normal chat is deliberately not broadcast automatically.
+
+F8 pauses movement while you select accounts. Opening any game screen or losing window focus releases held movement and pauses sending until you return to gameplay. Disconnecting or changing your server connection disables mirroring. Each frame expires on the server after 650 ms if further updates stop. No movement or selection is restored automatically after restarting Minecraft.
+
+The **Start accounts** button uses the existing slot limits and ten-second account connection spacing. **Disconnect selected** stops their AFK connections; F9 only stops controlling them.
+
+## What this does and does not mirror
+
+- Accounts move relative to their own positions while facing the same absolute direction as your player. They do not teleport to you, follow a path to you or automatically converge on your location.
+- Terrain, latency and starting position can cause accounts to separate. For coordinated movement, begin with your accounts in a similar position and server/world. Your local player must be a different account from the remote sessions.
+- The game view is your actual local Minecraft client. The mod does not replace your camera with a remote account's world.
+- Inventory rearrangement, container clicks, crafting and chat are not silently copied from your own account. Use the existing website inventory controls for those operations.
+- Remote Minecraft protocol compatibility remains the AFK service's responsibility. The controlling client targets 26.3; its version does not automatically upgrade the server-side bot protocol libraries.
+
+## Account links
+
+`config/nthng-afk-controller.json` stores a controller token, not your website password or a Microsoft credential. Treat it as private: it allows session controls for your workspace. Tokens expire after 30 days. Remove links at `https://afk.nthngworks.dev/mod-link` or use `/nthng unlink`. Website revocation prevents further requests immediately; existing movement frames expire within 650 ms. Device tokens cannot access billing, administrator APIs, account sign-in data or website authentication APIs. Account ownership and suspension are checked on every request.
+
+## Commands
+
+| Command | Action |
+| --- | --- |
+| `/nthng` | Open account selector |
+| `/nthng link` | Begin browser-based linking |
+| `/nthng refresh` | Reload account list |
+| `/nthng stop` | Disable mirroring and release movement |
+| `/nthng chat <message or /command>` | Send to selected accounts |
+| `/nthng unlink` | Revoke this link and remove local token |
+
+Sources for the development target: [Fabric 26.3 example](https://github.com/FabricMC/fabric-example-mod/tree/26.3), [Fabric 26.3 input documentation](https://docs.fabricmc.net/26.3/develop/key-mappings).
+
+Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
