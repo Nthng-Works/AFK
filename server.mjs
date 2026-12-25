@@ -1,3 +1,4 @@
+import {createGroupControl} from './lib/group-control.mjs';
 import {createVisualAssets} from './lib/visual-assets.mjs';
 import http from 'node:http';
 import {createBilling} from './lib/billing.mjs';
@@ -34,6 +35,7 @@ async function syncSubscription(subscriptionId){const subscription=await stripe.
 features=createFeatures({db,manager,tokenKey,dataDir,origin,json,body,limit,loginCookie,reloadIntegrations,getStripe:()=>({stripe,prices,billingReady})});reloadIntegrations();
 billing=createBilling({getStripe:()=>({stripe,prices,billingReady}),json,body,limit,origin,manager,audit:(...args)=>features.audit(...args)});
 const visualAssets=createVisualAssets({dataDir,limit});
+const groupControl=createGroupControl({db,manager,body,json,limit});
 const app=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
@@ -58,6 +60,7 @@ const app=http.createServer(async(req,res)=>{
    if(u.suspended)throw fail('This workspace is suspended.',403);
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
    if(await visualAssets(req,res,path,method,u))return;
+   if(await groupControl(req,res,path,method,u))return;
    if(await billing(req,res,path,method,u))return;
    if(await features.authenticated(req,res,path,method,u))return;
    if(path==='/api/state'&&method==='GET'){
