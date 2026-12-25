@@ -11,7 +11,7 @@ Client-only source project for selecting Nthng AFK sessions and mirroring contro
 - JDK **25** for development. The included Gradle wrapper selects Gradle 9.9.4.
 - Versions follow Fabric's 26.3 example project. Loom is pinned to the example's `1.20-SNAPSHOT`; a snapshot can change upstream. Change `gradle.properties` if you prefer a specific compatible release.
 
-When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.1.0.jar`. Put it and Fabric API in your client's `mods` directory. Do not install the sources JAR.
+When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.2.0.jar`. Replace the old controller JAR with this one and keep Fabric API in your client's `mods` directory. Do not install both controller versions or the sources JAR.
 
 ## Server integration must be deployed first
 
@@ -32,12 +32,27 @@ F8 pauses movement while you select accounts. Opening any game screen or losing 
 
 The **Start accounts** button uses the existing slot limits and ten-second account connection spacing. **Disconnect selected** stops their AFK connections; F9 only stops controlling them.
 
+## Per-account inventory
+
+In F8, click **Inventory** beside any online account. Opening it stops mirroring; inventory actions affect only that account, regardless of your group selection. Refresh the account list if its online status has changed.
+
+- Item icons use Minecraft's native item renderer and your client's active resource pack, including counts, supported durability bars and enchantment glint. Hover for names and server-provided lore. Items unavailable in the controlling client's version show a labelled barrier placeholder. Server-only resource packs, custom item components and custom-model data are not reconstructed.
+- **Left click** a slot to pick up or place its stack. **Right click** to split or place one item. **Shift-click** for the server's quick-transfer behavior.
+- **Drag** a stack onto another slot to move, merge or swap it. Dragging outside the inventory cancels the gesture and does not drop items.
+- **Middle-click** to select a slot without moving it. Then use **Drop one** or **Drop stack**. Your configured drop key (normally **Q**) drops from the hovered slot; **Ctrl+Q** requests the whole stack.
+- **Drop cursor stack** drops items currently held by the remote cursor. The cursor stack is rendered beside your mouse.
+- Scroll to reach armor, offhand, crafting slots, backpack, hotbar or all slots in a larger open container. **Close container** closes the remote account's server menu.
+- The view refreshes about every 1.2 seconds and after edits. Requests are serialized; failed requests disable editing until a fresh snapshot arrives. Each edit includes the expected window and revision so an inventory changed by the server or another controller is rejected.
+- **Back to accounts** and Escape close the local inventory screen without deliberately dropping remote items or closing the remote server menu. In-flight edits already sent to the server can still complete.
+
+Deploy the updated bridge and restart existing workers for the `inventory` action before using version 0.2.0. This inventory update has not been built or tested by the assistant.
+
 ## What this does and does not mirror
 
 - Accounts move relative to their own positions while facing the same absolute direction as your player. They do not teleport to you, follow a path to you or automatically converge on your location.
 - Terrain, latency and starting position can cause accounts to separate. For coordinated movement, begin with your accounts in a similar position and server/world. Your local player must be a different account from the remote sessions.
 - The game view is your actual local Minecraft client. The mod does not replace your camera with a remote account's world.
-- Inventory rearrangement, container clicks, crafting and chat are not silently copied from your own account. Use the existing website inventory controls for those operations.
+- Inventory rearrangement, container clicks, crafting and chat are not silently copied from your own account. Open an account's **Inventory** panel to edit its slots directly, or use the existing website controls.
 - Remote Minecraft protocol compatibility remains the AFK service's responsibility. The controlling client targets 26.3; its version does not automatically upgrade the server-side bot protocol libraries.
 
 ## Account links

@@ -38,7 +38,11 @@ final class ControllerScreen extends Screen {
             var a = controller.accounts.get(index);
             String label = (controller.selected.contains(a.id()) ? "[x] " : "[ ] ") + a.name()
                     + (a.username().isEmpty() ? "" : " · " + a.username()) + " · " + a.status();
-            button(label, x, 50 + i * 22, w, () -> { controller.toggle(a.id()); rebuild(); });
+            button(label, x, 50 + i * 22, w - 76, () -> { controller.toggle(a.id()); rebuild(); });
+            var inventory = button("Inventory", x + w - 72, 50 + i * 22, 72, () -> {
+                controller.stop(); minecraft.gui.setScreen(new RemoteInventoryScreen(controller, a));
+            });
+            inventory.active = a.status().equals("online");
         }
         int y = 52 + rows * 22, third = (w - 8) / 3;
         button("← " + (page + 1) + "/" + pages, x, y, third, () -> { page = Math.max(0, page - 1); rebuild(); });

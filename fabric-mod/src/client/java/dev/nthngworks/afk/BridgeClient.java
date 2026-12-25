@@ -18,7 +18,7 @@ final class BridgeClient {
 
     CompletableFuture<JsonObject> request(String path, JsonObject payload, boolean authenticated) {
         var builder = HttpRequest.newBuilder(URI.create(ORIGIN + "/api/mod/" + path))
-                .timeout(Duration.ofSeconds(5)).header("Accept", "application/json");
+                .timeout(Duration.ofSeconds(path.equals("inventory") ? 25 : 5)).header("Accept", "application/json");
         if (authenticated) builder.header("Authorization", "Bearer " + token);
         if (payload == null) builder.GET();
         else builder.header("Content-Type", "application/json")
