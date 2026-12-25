@@ -19,5 +19,7 @@ test('real worker joins a local Java protocol fixture, exchanges chat, and disco
  assert.ok(messages.some(m=>m.type==='online'),JSON.stringify(messages)+' '+errors);assert.equal(peer.username,'IntegrationBot');
  child.send({type:'chat',text:'hello fixture'});for(let i=0;i<40&&!chatReceived;i++)await new Promise(r=>setTimeout(r,100));assert.equal(chatReceived,'hello fixture');
  assert.ok(messages.some(m=>m.type==='log'&&m.text.includes('Welcome fixture')));
+ child.send({type:'snapshot',requestId:'fixture-world'});for(let i=0;i<50&&!messages.some(m=>m.type==='snapshot');i++)await new Promise(r=>setTimeout(r,100));const snapshot=messages.find(m=>m.type==='snapshot');assert.equal(snapshot.requestId,'fixture-world');assert.ok(Array.isArray(snapshot.value.blocks));assert.ok(snapshot.value.center);
+ for(let i=0;i<50&&!messages.some(m=>m.type==='telemetry');i++)await new Promise(r=>setTimeout(r,100));const telemetry=messages.find(m=>m.type==='telemetry');assert.equal(telemetry.value.health,20);assert.equal(telemetry.value.food,20);
  child.send({type:'stop'});await once(child,'exit');
 });

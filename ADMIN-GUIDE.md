@@ -1,0 +1,76 @@
+# Running AFK from the admin panel
+
+Sign in at https://afk.nthngworks.dev with `stacksyz@gmail.com`. Its existing website account has administrator access. Open **Administration** in the sidebar. A refresh may be needed after a role change.
+
+## Helping a user
+
+Find the user's **website email** and choose **Manage user**. You can inspect session status and telemetry; start, stop, restart, edit or delete sessions; inspect logs; send a chat message or server command; disconnect a Minecraft profile; remove schedules or saved server profiles; grant plans or explicit slot limits; suspend access; change roles; revoke website sessions; clear notification connections and logs; mark a verified address after checking identity; and remove a user.
+
+The panel never returns existing website passwords, password hashes, Microsoft refresh/access tokens, token cache files, or Microsoft device codes. Website passwords are one-way hashes. Use **Issue password-reset link** and privately give the account owner the single-use link; it expires in 15 minutes. Resetting a password revokes existing website sessions. MFA and passkey recovery has a separate, audited support action; verify the user's identity first. These controls do not reveal their Microsoft login. Starting a session that needs Microsoft authorization still requires the account owner to complete sign-in.
+
+Every support action is recorded in the administrator audit log. Suspending a user revokes website sessions and stops their Minecraft sessions. Deleting a subscribed account first cancels its Stripe subscription; deletion is refused if the app cannot complete billing cancellation. Deleting an account removes current app data and saved Minecraft credentials, including queued deletion requests for regional workers. Deployment database snapshots expire after 30 days; configure the off-site bucket lifecycle for the same retention.
+
+## Email: what SMTP means
+
+SMTP is the connection your website uses to ask an email provider to deliver messages. It is not a new inbox you must host on the VPS. The app uses it for verification, password recovery, and optional session alerts.
+
+One setup path is [Resend's SMTP service](https://resend.com/docs/send-with-smtp). Other providers offering SMTP also work. For Resend:
+
+1. Create your provider account and add a sending domain, preferably a subdomain such as `mail.nthngworks.dev`.
+2. The provider will show DNS records for verifying the domain and authenticating its mail. Add those exact records in Cloudflare, then wait for the provider to mark the domain verified. Do not replace existing DNS records blindly.
+3. Create a sending API key in the provider. Keep it private.
+4. Open **Administration → Integrations → Email / SMTP**. Use host `smtp.resend.com`, port `465`, username `resend`, and the API key as the SMTP password. Set a sender on the verified domain, such as `afk@mail.nthngworks.dev`.
+5. Save, then click **Send test to my email**. Check your inbox and spam folder.
+6. Once delivery works, use **Settings → Send verification email** on your own account. You can then enable **Require verified email to connect** in Operations if desired.
+
+These provider settings follow [Resend's SMTP documentation](https://resend.com/docs/send-with-smtp). No email is sent until the provider is configured and a user or admin requests it. An administrator can issue recovery links while SMTP is not configured.
+
+## Passkeys and two-factor login
+
+Passkeys do not need a third-party service or a paid certificate. The live HTTPS domain is the relying-party identity. In **Settings → Passkeys**, choose a name, enter your current website password, and click **Enroll a passkey**. Your browser asks you to use Windows Hello, Touch ID, a security key, a phone, or another supported authenticator. The app stores the public key; the device retains the private key and biometric data. Use **Use a passkey** on the login screen afterward. Enrollment must be completed by you on your device.
+
+For password plus authenticator login, open **Two-factor authentication** in Settings. Add the displayed secret to your authenticator app and enter its six-digit code. Save the ten single-use recovery codes somewhere private. Password login will then require a code; user-verified passkey login is an independent strong authentication method. Do not use the admin reset-factors action for routine password resets.
+
+## Discord
+
+In **Administration → Integrations → Discord application**, enter the application's ID, public key, and bot token from the [Discord Developer Portal](https://discord.com/developers/applications). Keep the token private. In the Discord application, set **Interactions Endpoint URL** to:
+
+`https://afk.nthngworks.dev/api/discord/interactions`
+
+Save the app settings, then click **Register slash commands** in AFK. The result includes an installation URL. Install the application where you intend to use it. It needs no administrator permission or privileged message-content intent for these commands.
+
+Each user opens **Settings → Generate Discord link code**, then runs `/afk-link code:<code>` using their Discord account. They can then use `/afk-status`, `/afk-start session:<id>`, and `/afk-stop session:<id>`. Results are private interaction replies. The service validates Discord's Ed25519 signatures on every interaction, following [Discord's interaction protocol](https://docs.discord.com/developers/interactions/overview).
+
+For alerts without the bot, a user can instead create a Discord channel webhook and save its URL in Settings. Alerts exclude Minecraft chat, Microsoft codes, and token values. Disconnect, low-health, and death alerts are available; online alerts are optional. Quiet hours and timezone are user-configurable. The Discord application may appear offline because commands are received over HTTPS rather than a persistent Gateway connection.
+
+## Stripe
+
+Open **Administration → Integrations → Stripe**. Use test-mode values until you have tested your billing account and customer portal, then replace them with corresponding live-mode values. Enter the secret key and webhook signing secret, plus price IDs:
+
+- Plus and Pro: monthly recurring USD prices matching the displayed plans.
+- Optional Plus and Pro annual prices.
+- Optional monthly recurring **per-slot** price. Custom checkout uses quantity equal to selected slots.
+- Optional one-time **per-slot** gift price. Each paid gift grants that many extra slots for 30 days after redemption.
+- Optional fixed referral coupon. It is applied to a newly purchased subscription for a verified referral recipient when configured. The in-app fixed referral slot reward is separate.
+
+Set the webhook URL to `https://afk.nthngworks.dev/api/billing/webhook`. Subscribe to `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. Configure the customer portal for cancellations and subscription changes, including your intended proration behavior. Existing subscribers are sent to Stripe's confirmation flow before a change is charged; new subscriptions and gifts use Checkout. [Stripe describes subscription change and proration behavior here](https://docs.stripe.com/api/subscriptions/update).
+
+Prices displayed in the plan editor do not edit Stripe's price objects. Keep the two consistent. You can still grant plans and slots administratively while checkout is disabled. Active/trialing subscriptions grant paid slots; other statuses revert to Free. All plans keep unlimited session duration.
+
+## Additional worker regions
+
+Create a region in **Administration → Operations → Worker regions** and save its one-time key privately. A registry entry alone is not a new server. Provision a separate host with Node 24, clone this repository, run `npm ci --omit=dev`, and run `node agent.mjs` with `AFK_COORDINATOR=https://afk.nthngworks.dev`, `AFK_REGION_KEY`, a private writable `DATA_DIR`, and a suitable `MAX_WORKERS`. Use an environment file readable only by the service user; do not put keys in command history. A systemd template is in `deploy/nthng-afk-agent.service`.
+
+The agent polls the coordinator over HTTPS and reports its heartbeat. The region appears available when its real agent connects. Choose it in a stopped session's Tools. Microsoft credentials are encrypted on that worker host; first use in a different region may need owner approval again. A lost coordinator connection causes an agent to stop its workers after 90 seconds to prevent orphan sessions. Keep that host's data directory private and backed up. Capacity queues reserve a user's session slot while waiting.
+
+## Encrypted off-server backups
+
+Choose an S3-compatible bucket, a write-restricted access key, and a separate 64-character hexadecimal backup encryption key. The admin panel can generate a key once; save it outside the VPS, then enter it into backup configuration. Set endpoint, bucket, region, prefix, access key, secret key, and encryption key in **Integrations → Off-server encrypted backups**. Enable path-style addressing only if your provider requires it.
+
+Use **Run encrypted off-host backup now** and refresh Administration to inspect the result. Once configured, backups run approximately daily while the coordinator is running. Each archive contains a SQLite online snapshot plus primary-worker Minecraft credential caches and their app key; it is encrypted with AES-256-GCM before being uploaded. Remote worker data needs its own host backup. Configure a 30-day bucket lifecycle. A same-VPS database snapshot is useful for deployment recovery but is not a substitute for off-server backup.
+
+Use `scripts/restore-backup.mjs` with `AFK_BACKUP_KEY` to authenticate and decrypt an archive into a new `.tar.gz` file, then restore on an isolated host first. Stop the production app before restoring its database, token-key file, and account cache directories together. Never restore only the encrypted caches without their matching app key.
+
+## Maintenance and draining
+
+Operations can pause new starts, publish a maintenance message, set capacity, block target hostnames, and configure log retention. **Drain workers for maintenance** stops them gradually and queues their desired connections. Disable maintenance to let queued sessions reconnect. This is graceful reconnect, not zero-downtime migration of a live Minecraft connection. Deployment restarts also preserve desired connections and issue maintenance notifications when users have configured alerts.

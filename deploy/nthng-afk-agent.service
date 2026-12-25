@@ -1,0 +1,25 @@
+[Unit]
+Description=Nthng AFK regional worker agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=afk-agent
+Group=afk-agent
+WorkingDirectory=/opt/nthng-afk-agent
+EnvironmentFile=/etc/nthng-afk-agent.env
+ExecStart=/usr/bin/node /opt/nthng-afk-agent/agent.mjs
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nthng-afk-agent
+MemoryMax=4G
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target

@@ -12,7 +12,7 @@ Workers connect using Mineflayer with Microsoft authentication, autodetected or 
 
 ## Accounts and access
 
-Workspace users have separate SQLite records, Minecraft profiles, sessions, and logs. Passwords use scrypt, sessions use HttpOnly/SameSite cookies, and mutations validate Origin plus CSRF tokens. There is no email verification or self-service password recovery in this release. Operators can reset a password using the CLI below. Email does not send anything yet.
+Workspace users have separate SQLite records, Minecraft profiles, sessions, and logs. Passwords use scrypt, sessions use HttpOnly/SameSite cookies, and mutations validate Origin plus CSRF tokens. Version 2 adds email verification, single-use recovery links, WebAuthn passkeys, authenticator two-factor login, recovery codes, and an audited support panel. SMTP delivery needs provider configuration. See ADMIN-GUIDE.md for setup.
 
 Make an already registered user an administrator:
 
@@ -54,8 +54,8 @@ Database backups contain workspace password hashes and chat logs; protect them. 
 
 ## Verification
 
-`npm run check` and `npm test`. Tests cover access control, ownership isolation, CSRF, entitlement boundaries, public-address validation including SRV and mixed address results, password verification, encrypted credential cache round-trip, concurrency rules, and a real worker joining a local Minecraft Java protocol fixture and exchanging chat. Test-only offline/local flags are accepted by the standalone worker test; the production parent deliberately does not pass them to workers. Production authentication always uses Microsoft. Tests cannot approve a real Microsoft account; its owner must complete sign-in.
+`npm run build`, `npm run check` and `npm test`. Commit the generated public/assets bundles; the production image serves them without a build-time browser dependency. Tests cover access control, ownership isolation, CSRF, entitlement boundaries, public-address validation including SRV and mixed address results, password verification, encrypted credential cache round-trip, concurrency rules, and a real worker joining a local Minecraft Java protocol fixture and exchanging chat. Test-only offline/local flags are accepted by the standalone worker test; the production parent deliberately does not pass them to workers. Production authentication always uses Microsoft. Tests cannot approve a real Microsoft account; its owner must complete sign-in.
 
-The connection layer validates all resolved destinations, rejects local/private/reserved addresses, and pins sockets to the validated IP, including version detection. Each worker is a separate child process with a heap cap. Public signup is enabled initially; before a larger launch, add verified email, account recovery, stronger signup-abuse controls, off-host backups, and monitoring. No anti-kick movement, ban bypass, farming automation, or world interaction is enabled by default.
+The connection layer validates all resolved destinations, rejects local/private/reserved addresses, and pins sockets to the validated IP, including version detection. Each worker is a separate child process with a heap cap. Public signup is enabled initially; before a larger launch, configure and test SMTP verification/recovery, Discord, Stripe, off-host backups and any additional regional hosts. These are integrated but need operator-provided accounts and keys. No anti-kick movement, ban bypass, farming automation, or world interaction is enabled by default.
 
-See [IDEAS.md](IDEAS.md) for 48 future improvements. Brand assets and palette follow the existing Nthng Works website.
+See [FEATURES.md](FEATURES.md) for implementation status of all 48 ideas and [ADMIN-GUIDE.md](ADMIN-GUIDE.md) for user, Discord, SMTP, Stripe, passkey, region and backup setup. IDEAS.md retains the original roadmap for reference. Brand assets and palette follow the existing Nthng Works website.

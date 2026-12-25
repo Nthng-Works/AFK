@@ -70,6 +70,10 @@ def main():
                     raise RuntimeError('AFK rollback also failed; operator intervention required')
             raise
         marker.write_text(commit + '\n')
+        # Keep deployment database snapshots for 30 days. Off-host object lifecycle is configured at the bucket.
+        for snapshot in (BASE / 'backups').glob('*.sqlite'):
+            if snapshot.stat().st_mtime < time.time() - 30 * 86400:
+                snapshot.unlink()
         print('Deployed ' + commit)
 
 if __name__ == '__main__':
