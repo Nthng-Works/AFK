@@ -11,7 +11,7 @@ Client-only source project for selecting Nthng AFK sessions and mirroring contro
 - JDK **25** for development. The included Gradle wrapper selects Gradle 9.9.4.
 - Versions follow Fabric's 26.3 example project. Loom is pinned to the example's `1.20-SNAPSHOT`; a snapshot can change upstream. Change `gradle.properties` if you prefer a specific compatible release.
 
-When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.2.0.jar`. Replace the old controller JAR with this one and keep Fabric API in your client's `mods` directory. Do not install both controller versions or the sources JAR.
+When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.3.0.jar`. Replace the old controller JAR with this one and keep Fabric API in your client's `mods` directory. Do not install both controller versions or the sources JAR.
 
 ## Server integration must be deployed first
 
@@ -28,9 +28,17 @@ The API origin is fixed to `https://afk.nthngworks.dev` in `BridgeClient.java`; 
 5. **Actions ON** also mirrors attack/mine, interact/use/place and drop-one button presses. The server resolves interactions using each remote account's own crosshair and surroundings, not your player's entity IDs or coordinates. Mining stops when you release attack or movement frames expire. Use-item presses last 500 ms; sustained bow/shield/food use is not continuously mirrored yet.
 6. Send chat or server commands with the panel's text field or `/nthng chat <text>`. Normal chat is deliberately not broadcast automatically.
 
-F8 pauses movement while you select accounts. Opening any game screen or losing window focus releases held movement and pauses sending until you return to gameplay. Disconnecting or changing your server connection disables mirroring. Each frame expires on the server after 650 ms if further updates stop. No movement or selection is restored automatically after restarting Minecraft.
+F8 pauses movement while you select accounts. Opening any game screen or losing window focus releases held movement and pauses sending until you return to gameplay. Disconnecting or changing your server connection disables mirroring. Each frame expires on the server after 650 ms if further updates stop. Saved account selections are restored when Minecraft restarts. Movement is never resumed automatically.
 
 The **Start accounts** button uses the existing slot limits and ten-second account connection spacing. **Disconnect selected** stops their AFK connections; F9 only stops controlling them.
+
+## Saved workspaces and design
+
+Version 0.3.0 adds a Nthng Works control room with dark panels, peach highlights, mint online indicators, account cards, search, an online filter, hover tooltips and themed controls. The inventory uses matching styling, with an item inspector sidebar when the window is large enough.
+
+Your linked workspaces and account selections are saved between launches. The Workspace button opens a saved-workspace picker with the current workspace highlighted. Choose a saved entry to restore it without relinking. Add another with /nthng link; use /nthng unlink to remove the current link. Up to ten workspaces are stored locally. The picker also has Add workspace and Manage links controls. Linking a workspace again updates its saved entry after the account list loads. Mirroring remains off after launch or switching workspaces.
+
+The website keeps an HTTP-only sign-in cookie for 90 days of inactivity and renews it during use. Microsoft credentials are already cached encrypted per linked account on the VPS and reused/refreshed on reconnects. Keep the existing account profile; creating another profile creates a different credential cache. A launcher instance with a separate Minecraft config folder has its own saved workspaces. Clearing browser cookies or deleting mod configuration removes that device's remembered sign-in. Microsoft can still require fresh authorization for expired or revoked tokens. Regional workers maintain their own encrypted Microsoft cache, so changing worker regions can require one new authorization.
 
 ## Per-account inventory
 
@@ -57,7 +65,7 @@ Deploy the updated bridge and restart existing workers for the `inventory` actio
 
 ## Account links
 
-`config/nthng-afk-controller.json` stores a controller token, not your website password or a Microsoft credential. Treat it as private: it allows session controls for your workspace. Tokens expire after 30 days. Remove links at `https://afk.nthngworks.dev/mod-link` or use `/nthng unlink`. Website revocation prevents further requests immediately; existing movement frames expire within 650 ms. Device tokens cannot access billing, administrator APIs, account sign-in data or website authentication APIs. Account ownership and suspension are checked on every request.
+`config/nthng-afk-controller.json` stores workspace labels, selected accounts, preferences and a controller token for each saved workspace, not your website password or a Microsoft credential. Existing single-token configuration files are migrated automatically. Treat it as private: it allows session controls for your workspace. Saved controller links renew automatically while used and expire after 180 days of inactivity. Remove links at `https://afk.nthngworks.dev/mod-link` or use `/nthng unlink`. Website revocation prevents further requests immediately; existing movement frames expire within 650 ms. Device tokens cannot access billing, administrator APIs, account sign-in data or website authentication APIs. Account ownership and suspension are checked on every request.
 
 ## Commands
 

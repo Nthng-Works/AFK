@@ -30,6 +30,13 @@ import net.minecraft.resources.Identifier;
 
 public final class AfkController implements ClientModInitializer {
     record Account(String id, String name, String username, String host, String status) {}
+    private static final class Workspace {
+        String id, label, token;
+        final Set<String> selected = new LinkedHashSet<>();
+        Workspace(String id,String label,String token){this.id=id;this.label=label;this.token=token;}
+    }
+    private final List<Workspace> workspaces = new ArrayList<>();
+    private String activeWorkspace = "";
     final BridgeClient bridge = new BridgeClient();
     final List<Account> accounts = new ArrayList<>();
     final Set<String> selected = new LinkedHashSet<>();
@@ -66,15 +73,31 @@ public final class AfkController implements ClientModInitializer {
         if (!Files.exists(config)) return;
         try {
             var data = new Gson().fromJson(Files.readString(config), JsonObject.class);
-            if (data.has("token") && data.get("token").getAsString().matches("[a-f0-9]{64}")) {
-                bridge.token = data.get("token").getAsString(); status = "Workspace linked. Refresh to load accounts.";
+            if(data.has("workspaces"))for(var element:data.getAsJsonArray("workspaces")){
+                var entry=element.getAsJsonObject();String token=entry.get("token").getAsString();
+                if(!token.matches("[a-f0-9]{64}")||workspaces.size()>=10)continue;
+                var workspace=new Workspace(entry.get("id").getAsString(),entry.get("label").getAsString(),token);
+                if(entry.has("selected"))for(var value:entry.getAsJsonArray("selected"))if(value.getAsString().matches("[a-f0-9-]{36}"))workspace.selected.add(value.getAsString());
+                workspaces.add(workspace);
             }
+            if(workspaces.isEmpty()&&data.has("token")&&data.get("token").getAsString().matches("[a-f0-9]{64}"))workspaces.add(new Workspace("legacy","Saved workspace",data.get("token").getAsString()));
+            if(data.has("mirrorActions"))mirrorActions=data.get("mirrorActions").getAsBoolean();
+            String saved=data.has("activeWorkspace")?data.get("activeWorkspace").getAsString():"";
+            var active=workspaces.stream().filter(p->p.id.equals(saved)).findFirst().orElse(workspaces.isEmpty()?null:workspaces.getFirst());
+            if(active!=null){activate(active);status="Restored "+active.label+". Accounts load when you open F8.";}
         } catch (IOException | RuntimeException e) { status = "Unable to read controller link. Please link again."; }
     }
 
     private void save() throws IOException {
-        if (bridge.token.isEmpty()) { Files.deleteIfExists(config); return; }
-        var data = new JsonObject(); data.addProperty("token", bridge.token);
+        storeSelection();
+        if(workspaces.isEmpty()){Files.deleteIfExists(config);return;}
+        var data=new JsonObject();data.addProperty("activeWorkspace",activeWorkspace);data.addProperty("mirrorActions",mirrorActions);
+        var profiles=new JsonArray();
+        for(var workspace:workspaces){
+            var entry=new JsonObject();entry.addProperty("id",workspace.id);entry.addProperty("label",workspace.label);entry.addProperty("token",workspace.token);
+            var ids=new JsonArray();workspace.selected.forEach(ids::add);entry.add("selected",ids);profiles.add(entry);
+        }
+        data.add("workspaces",profiles);
         Files.createDirectories(config.getParent());
         Path temporary = Files.createTempFile(config.getParent(), ".nthng-controller-", ".tmp");
         try {
@@ -83,6 +106,41 @@ public final class AfkController implements ClientModInitializer {
             Files.writeString(temporary, data.toString());
             Files.move(temporary, config, StandardCopyOption.REPLACE_EXISTING);
         } finally { Files.deleteIfExists(temporary); }
+    }
+
+    private void activate(Workspace workspace){
+        activeWorkspace=workspace.id;bridge.token=workspace.token;selected.clear();selected.addAll(workspace.selected);accounts.clear();
+    }
+    private void storeSelection(){
+        if(bridge.token.isEmpty())return;
+        var current=workspaces.stream().filter(p->p.id.equals(activeWorkspace)).findFirst().orElse(null);
+        if(current==null){current=new Workspace("saved-"+System.nanoTime(),"Saved workspace",bridge.token);workspaces.add(current);activeWorkspace=current.id;}
+        current.token=bridge.token;current.selected.clear();current.selected.addAll(selected);
+    }
+    void rememberSelection(){try{save();}catch(IOException e){status="Could not save workspace settings. Check the Minecraft config folder permissions.";}}
+    String workspaceLabel(){return workspaces.stream().filter(p->p.id.equals(activeWorkspace)).map(p->p.label).findFirst().orElse("Not linked");}
+    void switchWorkspace(){
+        stop();Minecraft.getInstance().gui.setScreen(new WorkspaceScreen(this));
+    }
+    List<String> workspaceNames(){return workspaces.stream().map(p->p.label).toList();}
+    int currentWorkspaceIndex(){for(int i=0;i<workspaces.size();i++)if(workspaces.get(i).id.equals(activeWorkspace))return i;return -1;}
+    void useWorkspace(int index){
+        if(index<0||index>=workspaces.size())return;
+        stop();rememberSelection();pendingLink=null;linkGeneration++;
+        activate(workspaces.get(index));rememberSelection();Minecraft.getInstance().gui.setScreen(new ControllerScreen(this));refresh();
+    }
+    private void rememberWorkspace(JsonObject data){
+        if(!data.has("workspace")){rememberSelection();return;}
+        storeSelection();var info=data.getAsJsonObject("workspace");String id=info.get("id").getAsString();
+        var current=workspaces.stream().filter(p->p.id.equals(activeWorkspace)).findFirst().orElseThrow();
+        for(var previous:new ArrayList<>(workspaces))if(previous!=current&&previous.id.equals(id)){
+            if(selected.isEmpty())selected.addAll(previous.selected);workspaces.remove(previous);
+        }
+        current.id=id;current.label=info.get("email").getAsString();activeWorkspace=id;rememberSelection();
+    }
+    private void acceptLink(String token){
+        rememberSelection();
+        var workspace=new Workspace("pending-"+System.nanoTime(),"Linked workspace",token);workspaces.add(workspace);activate(workspace);
     }
 
     void open() {
@@ -112,6 +170,7 @@ public final class AfkController implements ClientModInitializer {
     }
 
     void link() {
+        if(workspaces.size()>=10){tell("Ten saved workspaces maximum. Switch to an unused workspace and /nthng unlink before adding another.");return;}
         stop(); pendingLink = null; long generation = ++linkGeneration;
         handle(bridge.request("device", new JsonObject(), false), data -> {
             if (generation != linkGeneration) return;
@@ -153,7 +212,8 @@ public final class AfkController implements ClientModInitializer {
                     a.has("username") && !a.get("username").isJsonNull() ? a.get("username").getAsString() : "",
                     a.get("host").getAsString(), a.get("status").getAsString()));
             }
-            selected.retainAll(accounts.stream().map(Account::id).toList());
+            rememberWorkspace(data);
+            selected.retainAll(accounts.stream().map(Account::id).toList());rememberSelection();
             status = "Loaded " + accounts.size() + " accounts. Select the ones to control.";
             if (Minecraft.getInstance().gui.screen() instanceof ControllerScreen screen) screen.rebuild();
         });
@@ -196,13 +256,15 @@ public final class AfkController implements ClientModInitializer {
             .exceptionally(error -> null);
     }
 
-    void toggle(String id) { stop(); if (!selected.remove(id)) selected.add(id); }
+    void toggle(String id) { stop(); if (!selected.remove(id)) selected.add(id); rememberSelection(); }
 
     void unlink() {
         stop(); pendingLink = null; linkGeneration++;
         if (!bridge.token.isEmpty()) bridge.request("unlink", new JsonObject(), true).exceptionally(error -> null);
+        workspaces.removeIf(p->p.id.equals(activeWorkspace));activeWorkspace="";
         bridge.token = ""; selected.clear(); accounts.clear();
-        try { save(); tell("Controller link removed."); }
+        if(!workspaces.isEmpty())activate(workspaces.getFirst());
+        try { save(); tell("Controller link removed."+(bridge.token.isEmpty()?"":" Restored "+workspaceLabel()+".")); }
         catch (IOException e) { tell("Link removed from memory. Delete config/nthng-afk-controller.json manually; local file could not be removed."); }
     }
 
@@ -220,7 +282,7 @@ public final class AfkController implements ClientModInitializer {
                     if (generation != linkGeneration) return;
                     if (error != null) { pendingLink = null; failure(error); }
                     else if (data.has("token")) {
-                        bridge.token = data.get("token").getAsString(); pendingLink = null;
+                        acceptLink(data.get("token").getAsString()); pendingLink = null;
                         try { save(); tell("Workspace linked. Open F8 to select accounts."); }
                         catch (IOException e) { tell("Linked for this game session; saving the local link failed."); }
                         refresh();

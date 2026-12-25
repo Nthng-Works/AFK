@@ -38,6 +38,8 @@ final class RemoteInventoryScreen extends Screen {
     private String pressRevision = "";
     private boolean pending, closed, stale = true;
     private long nextRefresh;
+    private int frameX,frameY,frameW,frameH;
+    private boolean wide;
 
     RemoteInventoryScreen(AfkController controller, AfkController.Account account) {
         super(Component.literal(account.name() + " / inventory"));
@@ -46,26 +48,29 @@ final class RemoteInventoryScreen extends Screen {
 
     @Override protected void init() {
         closed = false; pressSlot = -1; mutationButtons.clear();
-        int w = Math.min(430, width - 24), x = (width - w) / 2, third = (w - 8) / 3;
-        mutationButtons.add(button("Drop one", x, height - 52, third, () -> drop(false)));
-        mutationButtons.add(button("Drop stack", x + third + 4, height - 52, third, () -> drop(true)));
-        mutationButtons.add(button("Drop cursor stack", x + 2 * (third + 4), height - 52, third, () -> {
+        frameW=Math.min(720,width-20);frameH=Math.min(460,height-20);frameX=(width-frameW)/2;frameY=(height-frameH)/2;wide=frameW>=500&&frameH>=320;
+        int w=wide?158:frameW-24,x=wide?frameX+frameW-170:frameX+12,third=(w-8)/3;
+        int actionsY=wide?frameY+frameH-140:frameY+frameH-52;
+        mutationButtons.add(button("Drop one", x, actionsY, wide?(w-4)/2:third, () -> drop(false)));
+        mutationButtons.add(button("Drop stack", x+(wide?(w+4)/2:third+4), actionsY, wide?(w-4)/2:third, () -> drop(true)));
+        mutationButtons.add(button(wide?"Drop held stack":"Drop cursor", wide?x:x+2*(third+4), wide?actionsY+25:actionsY, wide?w:third, () -> {
             if (cursor != null) mutate("drop-cursor", new JsonObject());
         }));
-        mutationButtons.add(button("Close container", x, height - 28, third, () -> mutate("close-window", new JsonObject())));
-        button("Refresh", x + third + 4, height - 28, third, this::refresh);
-        button("Back to accounts", x + 2 * (third + 4), height - 28, third, this::onClose);
+        mutationButtons.add(button("Close container",x,wide?actionsY+50:frameY+frameH-28,wide?w:third,()->mutate("close-window",new JsonObject())));
+        button("Refresh",wide?frameX+12:x+third+4,frameY+frameH-28,wide?76:third,this::refresh);
+        button("Back to accounts",wide?frameX+frameW-144:x+2*(third+4),frameY+frameH-28,wide?132:third,this::onClose);
         layout();
         if (revision.isEmpty() && !pending) refresh();
     }
 
     private Button button(String text, int x, int y, int width, Runnable action) {
-        return addRenderableWidget(Button.builder(Component.literal(text), button -> action.run()).bounds(x, y, width, 20).build());
+        var tone=text.startsWith("Drop")?ModUi.Tone.DANGER:ModUi.Tone.NORMAL;
+        return addRenderableWidget(new ModUi.ActionButton(text,x,y,width,20,tone,action));
     }
 
-    private int top() { return 58; }
-    private int bottom() { return Math.max(top() + 22, height - 85); }
-    private int left() { return (width - GRID_WIDTH) / 2; }
+    private int top() { return frameY+65; }
+    private int bottom() { return Math.max(top()+22,frameY+frameH-(wide?57:85)); }
+    private int left() { return wide?frameX+(frameW-190-GRID_WIDTH)/2:(width-GRID_WIDTH)/2; }
     private boolean editable() { return !closed && !pending && !stale && !revision.isEmpty(); }
 
     private static String text(JsonObject object, String key, String fallback) {
@@ -108,8 +113,11 @@ final class RemoteInventoryScreen extends Screen {
 
     private void layout() {
         cells.clear(); headings.clear(); int y = 0;
-        for (var element : groups) {
-            var group = element.getAsJsonObject();
+        List<JsonObject> ordered=new ArrayList<>();for(var element:groups)ordered.add(element.getAsJsonObject());
+        if(windowId==0)ordered.sort(java.util.Comparator.comparingInt(group->switch(text(group,"kind","")){
+            case "main"->0;case "hotbar"->1;case "armor"->2;case "offhand"->3;default->4;
+        }));
+        for (var group : ordered) {
             headings.add(new Heading(text(group, "label", "Inventory"), y)); y += 13;
             var slots = group.getAsJsonArray("slots");
             for (int i = 0; i < slots.size(); i++) cells.add(new Cell(slots.get(i).getAsInt(), (i % COLUMNS) * SLOT, y + (i / COLUMNS) * SLOT));
@@ -222,22 +230,31 @@ final class RemoteInventoryScreen extends Screen {
         graphics.itemDecorations(font, item.icon(), x, y, item.count() > 1 ? Integer.toString(item.count()) : "");
     }
 
+    @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float delta){
+        ModUi.backdrop(g,width,height);ModUi.frame(g,frameX,frameY,frameW,frameH);
+        int gridX=wide?frameX+12:left()-9,gridW=wide?frameW-198:GRID_WIDTH+18;
+        ModUi.panel(g,gridX,top()-6,gridW,bottom()-top()+12,ModUi.INSET,ModUi.BORDER);
+        if(wide)ModUi.panel(g,frameX+frameW-178,top()-6,166,frameH-102,ModUi.PANEL,ModUi.BORDER);
+    }
+
     @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
-        int x = Math.max(12, (width - Math.min(430, width - 24)) / 2);
-        graphics.text(font, font.plainSubstrByWidth(account.name() + " / remote inventory", width - 24), x, 10, 0xFFF59878, true);
-        graphics.text(font, font.plainSubstrByWidth(windowTitle, width - 24), x, 24, 0xFFFFFFFF, true);
-        graphics.text(font, font.plainSubstrByWidth(status, width - 24), x, 38, stale ? 0xFFFFB49A : 0xFFBDCCD8, false);
-        graphics.fill(left() - 6, top() - 2, left() + GRID_WIDTH + 6, bottom() + 2, 0xDD17212B);
+        int x=frameX+16;
+        ModUi.label(graphics,font,"nthng works. / INVENTORY",x,frameY+11,frameW-90,ModUi.PEACH);
+        ModUi.label(graphics,font,account.name()+" / "+windowTitle,x,frameY+26,frameW-32,ModUi.TEXT);
+        ModUi.label(graphics,font,status,x,frameY+41,frameW-32,stale?ModUi.DANGER:ModUi.MUTED);
+        ModUi.pill(graphics,font,stale?"STALE":pending?"SYNC":"LIVE",frameX+frameW-61,frameY+9,stale?ModUi.DANGER:ModUi.MINT);
         graphics.enableScissor(left() - 5, top(), left() + GRID_WIDTH + 5, bottom());
-        for (var heading : headings) graphics.text(font, heading.text(), left(), top() + heading.y() - scroll, 0xFFCBD9E3, false);
+        for(var heading:headings){
+            int hy=top()+heading.y()-scroll;ModUi.label(graphics,font,heading.text().toUpperCase(java.util.Locale.ROOT),left(),hy,GRID_WIDTH,ModUi.MUTED);
+            graphics.fill(left()+Math.min(GRID_WIDTH-8,font.width(heading.text())+12),hy+4,left()+GRID_WIDTH,hy+5,ModUi.BORDER);
+        }
         int hovered = hit(mouseX, mouseY); hoveredSlot = hovered;
         for (var cell : cells) {
             int sx = left() + cell.x(), sy = top() + cell.y() - scroll;
-            graphics.fill(sx, sy, sx + SLOT - 1, sy + SLOT - 1, cell.slot() == selected ? 0xFF91664B : 0xFF394956);
-            graphics.fill(sx + 1, sy + 1, sx + SLOT - 2, sy + SLOT - 2, 0xFF101820);
+            ModUi.panel(graphics,sx,sy,SLOT-1,SLOT-1,cell.slot()==hovered?0xFF263747:0xFF172331,cell.slot()==selected?ModUi.PEACH:0xFF314355);
             drawItem(graphics, item(cell.slot()), sx + 3, sy + 3);
-            if (cell.slot() == hovered) graphics.fill(sx + 1, sy + 1, sx + SLOT - 2, sy + SLOT - 2, 0x44FFFFFF);
+            if(cell.slot()==selected)graphics.fill(sx+4,sy+SLOT-3,sx+SLOT-5,sy+SLOT-2,ModUi.PEACH);
         }
         graphics.disableScissor();
         if (contentHeight > bottom() - top()) {
@@ -246,8 +263,23 @@ final class RemoteInventoryScreen extends Screen {
             graphics.fill(left() + GRID_WIDTH + 8, top(), left() + GRID_WIDTH + 11, bottom(), 0xFF253644);
             graphics.fill(left() + GRID_WIDTH + 8, thumbY, left() + GRID_WIDTH + 11, thumbY + thumb, 0xFFF59878);
         }
-        graphics.text(font, font.plainSubstrByWidth("Left: pick/place · Right: split/place one · Shift: transfer", width - 24), x, height - 77, 0xFFBDCCD8, false);
-        graphics.text(font, font.plainSubstrByWidth("Drag: move stack · Middle: select · Q: drop · Scroll: more slots", width - 24), x, height - 65, 0xFFBDCCD8, false);
+        if(wide){
+            int ix=frameX+frameW-166,iy=top()+4;
+            ModUi.label(graphics,font,"ITEM DETAILS",ix,iy,146,ModUi.MUTED);
+            RemoteItem inspected=item(hovered>=0?hovered:selected);
+            if(inspected!=null){
+                ModUi.panel(graphics,ix,iy+20,30,30,ModUi.INSET,ModUi.BORDER);drawItem(graphics,inspected,ix+7,iy+27);
+                ModUi.label(graphics,font,inspected.label(),ix+38,iy+23,106,ModUi.TEXT);
+                ModUi.label(graphics,font,inspected.count()+" in stack",ix+38,iy+38,106,ModUi.PEACH);
+                if(frameH>=350){
+                    int ly=iy+59;ModUi.label(graphics,font,inspected.name(),ix,ly,146,ModUi.MUTED);
+                    for(String line:inspected.lore().stream().limit(3).toList()){ly+=13;ModUi.label(graphics,font,line,ix,ly,146,ModUi.MUTED);}
+                }
+            }else{ModUi.label(graphics,font,"Hover or select an item",ix,iy+27,146,ModUi.TEXT);ModUi.label(graphics,font,"to inspect its details.",ix,iy+41,146,ModUi.MUTED);}
+            if(frameH>=410){ModUi.label(graphics,font,"REMOTE CURSOR",ix,frameY+frameH-184,146,ModUi.MUTED);ModUi.label(graphics,font,cursor==null?"Empty":cursor.label(),ix,frameY+frameH-169,146,cursor==null?ModUi.MUTED:ModUi.PEACH);}
+        }
+        ModUi.label(graphics,font,"Left: move / Right: split / Shift: transfer",x,frameY+frameH-(wide?46:77),frameW-32,ModUi.MUTED);
+        if(!wide)ModUi.label(graphics,font,"Drag stacks / Middle: select / Q: drop / Scroll",x,frameY+frameH-65,frameW-32,ModUi.MUTED);
         RemoteItem carried = cursor != null ? cursor : pressSlot >= 0 && pressButton == 0 ? item(pressSlot) : null;
         if (carried != null) { graphics.nextStratum(); drawItem(graphics, carried, mouseX + 6, mouseY + 6); }
         else if (hovered >= 0 && item(hovered) != null) {

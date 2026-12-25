@@ -26,8 +26,15 @@ setInterval(()=>{const now=Date.now();for(const [k,v]of rates)if(v.until<now)rat
 const fail=(message,status=400)=>Object.assign(Error(message),{status});
 async function body(req,raw=false){let size=0,parts=[];for await(const chunk of req){size+=chunk.length;if(size>(req.url.startsWith('/api/agents/poll')?1048576:65536))throw fail('Request is too large.',413);parts.push(chunk);}const buffer=Buffer.concat(parts);if(raw)return buffer;try{return JSON.parse(buffer.toString()||'{}');}catch{throw fail('Invalid JSON.');}}
 function json(res,data,status=200){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));}
-function login(req){const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('afk_session='))?.slice(12);if(!cookie||!/^[a-f0-9]{64}$/.test(cookie))return null;return db.prepare('SELECT u.*,l.csrf,l.token AS login_token FROM logins l JOIN users u ON u.id=l.user_id WHERE l.token=? AND l.expires>?').get(digest(cookie),Date.now());}
-function loginCookie(res,userId){const value=token();db.prepare('INSERT INTO logins VALUES (?,?,?,?)').run(digest(value),userId,token(),Date.now()+30*86400000);res.setHeader('Set-Cookie',`afk_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${secure?'; Secure':''}`);}
+const websiteSessionDays=90;
+function setSessionCookie(res,value){res.setHeader('Set-Cookie',`afk_session=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${websiteSessionDays*86400}${secure?'; Secure':''}`);}
+function login(req,res){
+ const cookie=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('afk_session='))?.slice(12);if(!cookie||!/^[a-f0-9]{64}$/.test(cookie))return null;
+ const u=db.prepare('SELECT u.*,l.csrf,l.token AS login_token,l.expires AS login_expires FROM logins l JOIN users u ON u.id=l.user_id WHERE l.token=? AND l.expires>?').get(digest(cookie),Date.now());
+ if(u&&!u.suspended&&u.login_expires<Date.now()+(websiteSessionDays-1)*86400000){db.prepare('UPDATE logins SET expires=? WHERE token=?').run(Date.now()+websiteSessionDays*86400000,u.login_token);setSessionCookie(res,cookie);}
+ return u;
+}
+function loginCookie(res,userId){const value=token();db.prepare('INSERT INTO logins VALUES (?,?,?,?)').run(digest(value),userId,token(),Date.now()+websiteSessionDays*86400000);setSessionCookie(res,value);}
 function safeUser(u){return {id:u.id,email:u.email,role:u.role,plan:u.plan};}
 function userSession(id,userId){const s=db.prepare('SELECT * FROM sessions WHERE id=? AND user_id=?').get(id,userId);if(!s)throw fail('Session not found.',404);return s;}
 function requireAdmin(u){if(u.role!=='admin')throw fail('Administrator access required.',403);}
@@ -59,7 +66,7 @@ const app=http.createServer(async(req,res)=>{
     if(path.endsWith('register')){if(process.env.PUBLIC_REGISTRATION==='false')throw fail('Registration is currently closed.',403);if(user)throw fail('Unable to create account with that email.');if(db.prepare('SELECT count(*) n FROM users').get().n>=1000)throw fail('Registration is currently at capacity.',503);const id=randomUUID();db.prepare('INSERT INTO users(id,email,password,created) VALUES(?,?,?,?)').run(id,email,passwordHash(b.password),Date.now());user=db.prepare('SELECT * FROM users WHERE id=?').get(id);}else if(!user||!passwordValid(b.password,user.password))throw fail('Email or password is incorrect.',401);
     if(user.suspended)throw fail('This workspace is suspended. Contact support.',403);if(path.endsWith('login')&&user.mfa_secret)return json(res,{mfaRequired:true,challenge:features.challenge(user.id,'mfa',{})});db.prepare('UPDATE users SET last_login=? WHERE id=?').run(Date.now(),user.id);loginCookie(res,user.id);return json(res,{ok:true});
    }
-   const u=login(req);if(!u)throw fail('Sign in to your workspace.',401);
+   const u=login(req,res);if(!u)throw fail('Sign in to your workspace.',401);
    if(u.suspended)throw fail('This workspace is suspended.',403);
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
    if(await modBridge.authenticated(req,res,path,method,u))return;
@@ -72,7 +79,7 @@ const app=http.createServer(async(req,res)=>{
     return json(res,{user:safeUser(u),csrf:u.csrf,plans:manager.plans(),billingReady,sessions,...features.ownState(u),accounts:db.prepare('SELECT id,label,username FROM accounts WHERE user_id=? ORDER BY created').all(u.id),activity:db.prepare('SELECT l.text,l.created AS time FROM logs l JOIN sessions s ON s.id=l.session_id WHERE s.user_id=? AND l.kind<>? ORDER BY l.id DESC LIMIT 10').all(u.id,'chat')});
    }
    if(path==='/api/auth/logout'&&method==='POST'){db.prepare('DELETE FROM logins WHERE token=?').run(u.login_token);res.setHeader('Set-Cookie',`afk_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure?'; Secure':''}`);return json(res,{ok:true});}
-   if(path==='/api/auth/password'&&method==='POST'){const b=await body(req);if(!passwordValid(String(b.currentPassword||''),u.password))throw fail('Current password is incorrect.');if(typeof b.password!=='string'||b.password.length<12||b.password.length>128)throw fail('Use a password of 12–128 characters.');db.prepare('UPDATE users SET password=? WHERE id=?').run(passwordHash(b.password),u.id);db.prepare('DELETE FROM logins WHERE user_id=? AND token<>?').run(u.id,u.login_token);return json(res,{ok:true});}
+   if(path==='/api/auth/password'&&method==='POST'){const b=await body(req);if(!passwordValid(String(b.currentPassword||''),u.password))throw fail('Current password is incorrect.');if(typeof b.password!=='string'||b.password.length<12||b.password.length>128)throw fail('Use a password of 12–128 characters.');db.prepare('UPDATE users SET password=? WHERE id=?').run(passwordHash(b.password),u.id);db.prepare('DELETE FROM logins WHERE user_id=? AND token<>?').run(u.id,u.login_token);db.prepare('DELETE FROM mod_devices WHERE user_id=?').run(u.id);return json(res,{ok:true});}
    if(path==='/api/accounts'&&method==='POST'){const b=await body(req);if(db.prepare('SELECT count(*) n FROM accounts WHERE user_id=?').get(u.id).n>=20)throw fail('Maximum 20 linked account profiles.');const id=randomUUID();db.prepare('INSERT INTO accounts(id,user_id,label,created) VALUES(?,?,?,?)').run(id,u.id,text(b.label,1,40,'account label'),Date.now());return json(res,{id},201);}
    const accountRoute=path.match(/^\/api\/accounts\/([a-f0-9-]+)$/);
    if(accountRoute&&method==='DELETE'){if(!db.prepare('SELECT id FROM accounts WHERE id=? AND user_id=?').get(accountRoute[1],u.id))throw fail('Account not found.',404);await features.removeAccount(accountRoute[1]);return json(res,{ok:true});}
