@@ -32,6 +32,7 @@ test('workspace auth, ownership, CSRF, paid entitlement and public target enforc
  assert.equal((await request('/sessions/'+session.value.id,{method:'DELETE',...auth})).status,200);
  assert.equal((await request('/auth/logout',{method:'POST',...auth})).status,200);assert.equal((await request('/state',{cookie:a.cookie})).status,401);
  assert.equal((await fetch(origin+'/data/afk.sqlite')).status,404);
+ const html=await (await fetch(origin+'/')).text();assert.match(html,/app\.js\?v=/);assert.match(html,/assets\/enhancements\.js\?v=/);
 });
 test('only concurrent slots are enforced, including reserved and reconnecting slots',async t=>{
  const dir=await mkdtemp(join(tmpdir(),'nthng-slots-')),db=openStore(dir);t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
