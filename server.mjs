@@ -54,7 +54,7 @@ const app=http.createServer(async(req,res)=>{
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
    if(await features.authenticated(req,res,path,method,u))return;
    if(path==='/api/state'&&method==='GET'){
-    const sessions=features.publicSessions(u.id).map(s=>({...s,auth:manager.auth.get(s.id)||null}));
+    const sessions=features.publicSessions(u.id).map(s=>({...s,auth:manager.auth.get(s.id)||null,authProgress:manager.authProgress.get(s.id)||null}));
     return json(res,{user:safeUser(u),csrf:u.csrf,plans:manager.plans(),billingReady,sessions,...features.ownState(u),accounts:db.prepare('SELECT id,label,username FROM accounts WHERE user_id=? ORDER BY created').all(u.id),activity:db.prepare('SELECT l.text,l.created AS time FROM logs l JOIN sessions s ON s.id=l.session_id WHERE s.user_id=? AND l.kind<>? ORDER BY l.id DESC LIMIT 10').all(u.id,'chat')});
    }
    if(path==='/api/auth/logout'&&method==='POST'){db.prepare('DELETE FROM logins WHERE token=?').run(u.login_token);res.setHeader('Set-Cookie',`afk_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure?'; Secure':''}`);return json(res,{ok:true});}

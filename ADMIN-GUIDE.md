@@ -74,3 +74,9 @@ Use `scripts/restore-backup.mjs` with `AFK_BACKUP_KEY` to authenticate and decry
 ## Maintenance and draining
 
 Operations can pause new starts, publish a maintenance message, set capacity, block target hostnames, and configure log retention. **Drain workers for maintenance** stops them gradually and queues their desired connections. Disable maintenance to let queued sessions reconnect. This is graceful reconnect, not zero-downtime migration of a live Minecraft connection. Deployment restarts also preserve desired connections and issue maintenance notifications when users have configured alerts.
+
+## Manual Minecraft controls and verification
+
+Use **Game controls** on an active session (or an admin session row). WASD/arrows move, Space jumps, Shift sneaks, and Ctrl sprints while the controls are focused. Movement has a server-side dead-man timer and stops on browser blur or controller close. Looking, hotbar selection, use/interact, block interaction, inventory/container clicks, shift-click, item transfer, and explicit item drops are available. Destructive drops and block breaks ask for confirmation.
+
+The verification catcher displays server chat/title/window prompts and server-supplied map pixels. It does not solve challenges automatically. Read the displayed prompt and use the inventory or reply field yourself. External browser challenges and resource-pack-specific images are not automatically captured. Server rules and reach restrictions still apply. Microsoft approval now closes its popup once Microsoft credentials are accepted, separately from whether the Minecraft server allows the connection.

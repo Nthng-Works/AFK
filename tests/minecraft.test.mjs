@@ -14,11 +14,13 @@ test('real worker joins a local Java protocol fixture, exchanges chat, and disco
  server.on('playerJoin',client=>{peer=client;client.write('login',{entityId:1,gameMode:0,dimension:0,difficulty:1,maxPlayers:5,levelType:'default',reducedDebugInfo:false});client.write('position',{x:0,y:64,z:0,yaw:0,pitch:0,flags:0});client.write('update_health',{health:20,food:20,foodSaturation:5});client.write('chat',{message:JSON.stringify({text:'Welcome fixture'}),position:0});client.on('chat',packet=>{chatReceived=packet.message;});});
  const child=fork(new URL('../lib/worker.mjs',import.meta.url),[],{env:{...process.env,TOKEN_KEY:token(),AFK_TEST_LOCAL:'1',AFK_TEST_OFFLINE:'1'},stdio:['ignore','pipe','pipe','ipc']});const messages=[];let errors='';child.on('message',m=>messages.push(m));child.stderr.on('data',d=>errors+=d);
  t.after(async()=>{child.kill();for(const c of Object.values(server.clients))c.end();server.close();await new Promise(r=>setTimeout(r,250));await rm(dir,{recursive:true,force:true});});
- child.send({type:'start',session:{host:'127.0.0.1',port,account_id:'IntegrationBot',version:'1.8.9'},cacheDir:dir});
+ child.send({type:'start',session:{host:'127.0.0.1',port,account_id:'IntegrationBot',version:''},cacheDir:dir});
  for(let i=0;i<160&&!messages.some(m=>m.type==='online');i++)await new Promise(r=>setTimeout(r,100));
  assert.ok(messages.some(m=>m.type==='online'),JSON.stringify(messages)+' '+errors);assert.equal(peer.username,'IntegrationBot');
+ assert.equal(messages.find(m=>m.type==='online').version,'1.8.8');
  child.send({type:'chat',text:'hello fixture'});for(let i=0;i<40&&!chatReceived;i++)await new Promise(r=>setTimeout(r,100));assert.equal(chatReceived,'hello fixture');
  assert.ok(messages.some(m=>m.type==='log'&&m.text.includes('Welcome fixture')));
+ peer.write('map',{itemDamage:7,scale:0,icons:[],columns:2,rows:1,x:0,y:0,data:Buffer.from([4,5])});child.send({type:'control',requestId:'fixture-inventory',action:'state',params:{}});for(let i=0;i<50&&!messages.some(m=>m.type==='control-result'&&m.requestId==='fixture-inventory');i++)await new Promise(r=>setTimeout(r,100));const inventory=messages.find(m=>m.type==='control-result'&&m.requestId==='fixture-inventory');assert.ok(Array.isArray(inventory.value.window.slots));
  child.send({type:'snapshot',requestId:'fixture-world'});for(let i=0;i<50&&!messages.some(m=>m.type==='snapshot');i++)await new Promise(r=>setTimeout(r,100));const snapshot=messages.find(m=>m.type==='snapshot');assert.equal(snapshot.requestId,'fixture-world');assert.ok(Array.isArray(snapshot.value.blocks));assert.ok(snapshot.value.center);
  for(let i=0;i<50&&!messages.some(m=>m.type==='telemetry');i++)await new Promise(r=>setTimeout(r,100));const telemetry=messages.find(m=>m.type==='telemetry');assert.equal(telemetry.value.health,20);assert.equal(telemetry.value.food,20);
  child.send({type:'stop'});await once(child,'exit');
