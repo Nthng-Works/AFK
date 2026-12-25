@@ -1,3 +1,4 @@
+import {createVisualAssets} from './lib/visual-assets.mjs';
 import http from 'node:http';
 import {createBilling} from './lib/billing.mjs';
 import {readFile,mkdir,rm} from 'node:fs/promises';
@@ -32,6 +33,7 @@ function text(value,min,max,label){if(typeof value!=='string'||value.trim().leng
 async function syncSubscription(subscriptionId){const subscription=await stripe.subscriptions.retrieve(subscriptionId);const userId=subscription.metadata.afkUserId;if(!userId)return;const item=subscription.items.data[0],active=['active','trialing'].includes(subscription.status),price=item?.price.id;const matched=Object.keys(prices).find(p=>prices[p]===price)||'free';const plan=active?(matched.startsWith('plus')?'plus':matched.startsWith('pro')?'pro':'free'):'free';db.prepare('UPDATE users SET plan=?,customer=?,subscription=?,slot_override=? WHERE id=?').run(plan,String(subscription.customer),subscription.id,active&&matched==='slot'?Math.min(32,Math.max(1,item.quantity||1)):null,userId);manager.enforce(userId);}
 features=createFeatures({db,manager,tokenKey,dataDir,origin,json,body,limit,loginCookie,reloadIntegrations,getStripe:()=>({stripe,prices,billingReady})});reloadIntegrations();
 billing=createBilling({getStripe:()=>({stripe,prices,billingReady}),json,body,limit,origin,manager,audit:(...args)=>features.audit(...args)});
+const visualAssets=createVisualAssets({dataDir,limit});
 const app=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
@@ -55,6 +57,7 @@ const app=http.createServer(async(req,res)=>{
    const u=login(req);if(!u)throw fail('Sign in to your workspace.',401);
    if(u.suspended)throw fail('This workspace is suspended.',403);
    if(method!=='GET'&&req.headers['x-csrf-token']!==u.csrf)throw fail('Refresh this page before trying again.',403);
+   if(await visualAssets(req,res,path,method,u))return;
    if(await billing(req,res,path,method,u))return;
    if(await features.authenticated(req,res,path,method,u))return;
    if(path==='/api/state'&&method==='GET'){
