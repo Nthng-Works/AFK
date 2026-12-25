@@ -40,6 +40,7 @@ public final class AfkController implements ClientModInitializer {
     final BridgeClient bridge = new BridgeClient();
     final List<Account> accounts = new ArrayList<>();
     final Set<String> selected = new LinkedHashSet<>();
+    final java.util.Map<String,String> chatDrafts = new java.util.HashMap<>();
     private final Path config = FabricLoader.getInstance().getConfigDir().resolve("nthng-afk-controller.json");
     private KeyMapping panelKey, stopKey;
     boolean mirroring, mirrorActions = true;

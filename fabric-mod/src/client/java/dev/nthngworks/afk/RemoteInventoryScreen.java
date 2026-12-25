@@ -49,6 +49,7 @@ final class RemoteInventoryScreen extends Screen {
     @Override protected void init() {
         closed = false; pressSlot = -1; mutationButtons.clear();
         frameW=Math.min(720,width-20);frameH=Math.min(460,height-20);frameX=(width-frameW)/2;frameY=(height-frameH)/2;wide=frameW>=500&&frameH>=320;
+        button("Chat",frameX+frameW-134,frameY+8,64,18,()->minecraft.gui.setScreen(new RemoteChatScreen(controller,account)));
         int w=wide?158:frameW-24,x=wide?frameX+frameW-170:frameX+12,third=(w-8)/3;
         int actionsY=wide?frameY+frameH-140:frameY+frameH-52;
         mutationButtons.add(button("Drop one", x, actionsY, wide?(w-4)/2:third, () -> drop(false)));
@@ -80,7 +81,8 @@ final class RemoteInventoryScreen extends Screen {
     private RemoteItem decode(JsonElement element) {
         if (element == null || element.isJsonNull()) return null;
         var object = element.getAsJsonObject();
-        String name = text(object, "name", "unknown"), label = text(object, "label", name);
+        String name = text(object, "name", "unknown"), label = ModUi.clean(text(object, "label", name));
+        if(label.isBlank())label=name.replace('_',' ');
         int count = object.has("count") ? object.get("count").getAsInt() : 1;
         var id = Identifier.tryParse(name.contains(":") ? name : "minecraft:" + name);
         boolean unknown = id == null || !BuiltInRegistries.ITEM.containsKey(id);
@@ -94,7 +96,7 @@ final class RemoteInventoryScreen extends Screen {
         }
         if (object.has("enchanted") && object.get("enchanted").getAsBoolean()) icon.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
         List<String> lore = new ArrayList<>();
-        if (object.has("lore")) for (var line : object.getAsJsonArray("lore")) lore.add(line.getAsString());
+        if (object.has("lore")) for (var line : object.getAsJsonArray("lore")) {String clean=ModUi.clean(line.getAsString());if(!clean.isBlank())lore.add(clean);}
         return new RemoteItem(icon, name, label, count, lore, unknown);
     }
 
@@ -226,8 +228,10 @@ final class RemoteInventoryScreen extends Screen {
 
     private void drawItem(GuiGraphicsExtractor graphics, RemoteItem item, int x, int y) {
         if (item == null) return;
+        graphics.enableScissor(x,y,x+16,y+16);
         graphics.item(item.icon(), x, y);
         graphics.itemDecorations(font, item.icon(), x, y, item.count() > 1 ? Integer.toString(item.count()) : "");
+        graphics.disableScissor();
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float delta){
@@ -240,14 +244,14 @@ final class RemoteInventoryScreen extends Screen {
     @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
         int x=frameX+16;
-        ModUi.label(graphics,font,"nthng works. / INVENTORY",x,frameY+11,frameW-90,ModUi.PEACH);
+        ModUi.label(graphics,font,"nthng works. / INVENTORY",x,frameY+11,frameW-164,ModUi.PEACH);
         ModUi.label(graphics,font,account.name()+" / "+windowTitle,x,frameY+26,frameW-32,ModUi.TEXT);
         ModUi.label(graphics,font,status,x,frameY+41,frameW-32,stale?ModUi.DANGER:ModUi.MUTED);
         ModUi.pill(graphics,font,stale?"STALE":pending?"SYNC":"LIVE",frameX+frameW-61,frameY+9,stale?ModUi.DANGER:ModUi.MINT);
         graphics.enableScissor(left() - 5, top(), left() + GRID_WIDTH + 5, bottom());
         for(var heading:headings){
             int hy=top()+heading.y()-scroll;ModUi.label(graphics,font,heading.text().toUpperCase(java.util.Locale.ROOT),left(),hy,GRID_WIDTH,ModUi.MUTED);
-            graphics.fill(left()+Math.min(GRID_WIDTH-8,font.width(heading.text())+12),hy+4,left()+GRID_WIDTH,hy+5,ModUi.BORDER);
+            graphics.fill(left()+Math.min(GRID_WIDTH-8,font.width(ModUi.clean(heading.text()))+12),hy+4,left()+GRID_WIDTH,hy+5,ModUi.BORDER);
         }
         int hovered = hit(mouseX, mouseY); hoveredSlot = hovered;
         for (var cell : cells) {

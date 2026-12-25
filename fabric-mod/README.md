@@ -11,7 +11,7 @@ Client-only source project for selecting Nthng AFK sessions and mirroring contro
 - JDK **25** for development. The included Gradle wrapper selects Gradle 9.9.4.
 - Versions follow Fabric's 26.3 example project. Loom is pinned to the example's `1.20-SNAPSHOT`; a snapshot can change upstream. Change `gradle.properties` if you prefer a specific compatible release.
 
-When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.3.0.jar`. Replace the old controller JAR with this one and keep Fabric API in your client's `mods` directory. Do not install both controller versions or the sources JAR.
+When you are ready, run `./gradlew build` (Linux/macOS) or `.\gradlew.bat build` (Windows) from this directory. The installable mod will be `build/libs/nthng-afk-controller-0.4.0.jar`. Replace the old controller JAR with this one and keep Fabric API in your client's `mods` directory. Do not install both controller versions or the sources JAR.
 
 ## Server integration must be deployed first
 
@@ -39,6 +39,18 @@ Version 0.3.0 adds a Nthng Works control room with dark panels, peach highlights
 Your linked workspaces and account selections are saved between launches. The Workspace button opens a saved-workspace picker with the current workspace highlighted. Choose a saved entry to restore it without relinking. Add another with /nthng link; use /nthng unlink to remove the current link. Up to ten workspaces are stored locally. The picker also has Add workspace and Manage links controls. Linking a workspace again updates its saved entry after the account list loads. Mirroring remains off after launch or switching workspaces.
 
 The website keeps an HTTP-only sign-in cookie for 90 days of inactivity and renews it during use. Microsoft credentials are already cached encrypted per linked account on the VPS and reused/refreshed on reconnects. Keep the existing account profile; creating another profile creates a different credential cache. A launcher instance with a separate Minecraft config folder has its own saved workspaces. Clearing browser cookies or deleting mod configuration removes that device's remembered sign-in. Microsoft can still require fresh authorization for expired or revoked tokens. Regional workers maintain their own encrypted Microsoft cache, so changing worker regions can require one new authorization.
+
+## Live chat for each account
+
+Click **Chat** beside an account in F8, or **Chat** in its inventory screen. This panel reads that account's server messages and outgoing messages, without mixing connection diagnostics into chat. It loads the latest 150 retained messages and polls for new ones about once per second while open. More active feeds catch up in batches. The panel retains up to 500 messages and 2,000 wrapped display lines in memory; the server's normal log retention still applies.
+
+Type a message or `/command` and press **Enter** or **Send**. Sending affects only the named account, regardless of group selection. **Up/Down** in the input recalls messages sent during this chat screen's lifetime. Drafts are kept in memory per account when switching screens, without being saved to disk. Offline accounts can show their retained chat history; sending requires the account to be online.
+
+Scroll or use **Page Up/Page Down** to browse earlier messages. New messages do not pull you away from the history you are reading. Click **Latest** to return to live following. The header has an **Inventory** shortcut, and **Back** returns to the account roster. Mirroring stops when opening these per-account tools.
+
+Version 0.4.0 also suppresses server resource-pack private-use font glyphs in the mod's text. Such glyphs are often full inventory-background images or negative-space instructions, which otherwise draw a displaced second inventory over the remote slot grid. Text and item draws are clipped to their allotted bounds. Real item icons still use the local client's active resource pack; arbitrary server-specific custom GUI artwork and unsupported custom item components are not recreated. Normal readable title and lore text remain available. These changes do not disable your resource pack in normal gameplay.
+
+Deploy the updated `/api/mod/chat` server bridge before using live chat. Version 0.4.0 source has not been built or tested by the assistant.
 
 ## Per-account inventory
 

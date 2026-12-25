@@ -41,9 +41,12 @@ final class ControllerScreen extends Screen {
         for(int i=0;i<rows;i++){
             int index=page*rows+i;if(index>=visible.size())break;var account=visible.get(index);int ry=rosterY+49+i*40;
             addRenderableWidget(new ModUi.AccountButton(account,()->controller.selected.contains(account.id()),rosterX+7,ry,rosterW-invW-19,36,()->{controller.toggle(account.id());rebuild();}));
-            button(invW>50?"Inventory":"Items",rosterX+rosterW-invW-7,ry,invW,36,ModUi.Tone.QUIET,()->{
+            button(invW>50?"Inventory":"Items",rosterX+rosterW-invW-7,ry,invW,17,ModUi.Tone.QUIET,()->{
                 controller.stop();minecraft.gui.setScreen(new RemoteInventoryScreen(controller,account));
             }).hint("View and edit "+account.name()+"'s inventory").active=account.status().equals("online");
+            button("Chat",rosterX+rosterW-invW-7,ry+19,invW,17,ModUi.Tone.QUIET,()->{
+                controller.stop();minecraft.gui.setScreen(new RemoteChatScreen(controller,account));
+            }).hint("Read server messages and send chat or commands as "+account.name());
         }
         int nav=rosterY+rosterH-23;
         button("<",rosterX+7,nav,23,17,ModUi.Tone.QUIET,()->{page=Math.max(0,page-1);rebuild();}).active=page>0;
