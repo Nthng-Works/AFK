@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {fork} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import mc from 'minecraft-protocol';
+import {token} from '../lib/security.mjs';
+test('real worker joins a local Java protocol fixture, exchanges chat, and disconnects', {timeout:30000},async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'nthng-mc-'));const server=mc.createServer({host:'127.0.0.1',port:0,version:'1.8.9','online-mode':false,motd:'nthng integration fixture'});
+ await once(server,'listening');const port=server.socketServer.address().port;
+ let peer,chatReceived;
+ server.on('playerJoin',client=>{peer=client;client.write('login',{entityId:1,gameMode:0,dimension:0,difficulty:1,maxPlayers:5,levelType:'default',reducedDebugInfo:false});client.write('position',{x:0,y:64,z:0,yaw:0,pitch:0,flags:0});client.write('update_health',{health:20,food:20,foodSaturation:5});client.write('chat',{message:JSON.stringify({text:'Welcome fixture'}),position:0});client.on('chat',packet=>{chatReceived=packet.message;});});
+ const child=fork(new URL('../lib/worker.mjs',import.meta.url),[],{env:{...process.env,TOKEN_KEY:token(),AFK_TEST_LOCAL:'1',AFK_TEST_OFFLINE:'1'},stdio:['ignore','pipe','pipe','ipc']});const messages=[];let errors='';child.on('message',m=>messages.push(m));child.stderr.on('data',d=>errors+=d);
+ t.after(async()=>{child.kill();for(const c of Object.values(server.clients))c.end();server.close();await new Promise(r=>setTimeout(r,250));await rm(dir,{recursive:true,force:true});});
+ child.send({type:'start',session:{host:'127.0.0.1',port,account_id:'IntegrationBot',version:'1.8.9'},cacheDir:dir});
+ for(let i=0;i<160&&!messages.some(m=>m.type==='online');i++)await new Promise(r=>setTimeout(r,100));
+ assert.ok(messages.some(m=>m.type==='online'),JSON.stringify(messages)+' '+errors);assert.equal(peer.username,'IntegrationBot');
+ child.send({type:'chat',text:'hello fixture'});for(let i=0;i<40&&!chatReceived;i++)await new Promise(r=>setTimeout(r,100));assert.equal(chatReceived,'hello fixture');
+ assert.ok(messages.some(m=>m.type==='log'&&m.text.includes('Welcome fixture')));
+ child.send({type:'stop'});await once(child,'exit');
+});

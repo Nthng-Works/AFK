@@ -1,0 +1,10 @@
+[Unit]
+Description=Deploy nthng AFK from GitHub main
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/nthng-afk/sync.py
+TimeoutStartSec=600
+UMask=0077

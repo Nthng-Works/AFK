@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {once} from 'node:events';
+import {openStore} from '../lib/store.mjs';
+import {SessionManager} from '../lib/sessions.mjs';
+import {token} from '../lib/security.mjs';
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+test('workspace auth, ownership, CSRF, paid entitlement and public target enforcement',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'nthng-api-')),origin='http://127.0.0.1:4181';
+ const child=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,PORT:'4181',HOST:'127.0.0.1',DATA_DIR:dir,PUBLIC_ORIGIN:origin},stdio:'pipe'});let output='';child.stderr.on('data',d=>output+=d);
+ t.after(async()=>{child.kill();await Promise.race([once(child,'exit'),pause(6000)]);await rm(dir,{recursive:true,force:true});});
+ let ready=false;for(let i=0;i<80;i++){try{if((await fetch(origin+'/healthz')).ok){ready=true;break;}}catch{}await pause(100);}assert.ok(ready,output);
+ async function request(path,{method='GET',data,cookie,csrf,requestOrigin=origin}={}){const res=await fetch(origin+'/api'+path,{method,headers:{'Content-Type':'application/json',Origin:requestOrigin,...(cookie?{Cookie:cookie}:{}),...(csrf?{'X-CSRF-Token':csrf}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:res.status,value:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};}
+ assert.equal((await request('/state')).status,401);
+ const a=await request('/auth/register',{method:'POST',data:{email:'a@example.com',password:'correct-horse-battery'}});assert.equal(a.status,200);assert.ok(a.cookie);
+ let s=(await request('/state',{cookie:a.cookie})).value;assert.equal(s.user.plan,'free');assert.ok(s.plans.every(p=>!('hours'in p)));const auth={cookie:a.cookie,csrf:s.csrf};
+ assert.equal((await request('/accounts',{method:'POST',cookie:a.cookie,data:{label:'bad'}})).status,403);
+ assert.equal((await request('/accounts',{method:'POST',...auth,requestOrigin:'https://evil.example',data:{label:'bad'}})).status,403);
+ const account=await request('/accounts',{method:'POST',...auth,data:{label:'Main'}});assert.equal(account.status,201);
+ const session=await request('/sessions',{method:'POST',...auth,data:{name:'My session',host:'127.0.0.1',port:25565,accountId:account.value.id,permission:true}});assert.equal(session.status,201);
+ const started=await request('/sessions/'+session.value.id+'/start',{method:'POST',...auth});assert.equal(started.status,400);
+ s=(await request('/state',{cookie:a.cookie})).value;assert.equal(s.sessions[0].desired,0);assert.match(s.sessions[0].last_error,/public/);
+ const b=await request('/auth/register',{method:'POST',data:{email:'b@example.com',password:'correct-horse-battery'}});const bs=(await request('/state',{cookie:b.cookie})).value;
+ assert.equal((await request('/sessions/'+session.value.id+'/logs',{cookie:b.cookie})).status,404);
+ assert.equal((await request('/sessions/'+session.value.id+'/stop',{method:'POST',cookie:b.cookie,csrf:bs.csrf})).status,404);
+ assert.equal((await request('/admin/grant',{method:'POST',...auth,data:{userId:s.user.id,plan:'pro'}})).status,403);
+ assert.equal((await request('/billing/checkout',{method:'POST',...auth,data:{plan:'pro'}})).status,503);
+ assert.equal((await request('/sessions/'+session.value.id,{method:'DELETE',...auth})).status,200);
+ assert.equal((await request('/auth/logout',{method:'POST',...auth})).status,200);assert.equal((await request('/state',{cookie:a.cookie})).status,401);
+ assert.equal((await fetch(origin+'/data/afk.sqlite')).status,404);
+});
+test('only concurrent slots are enforced, including reserved and reconnecting slots',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'nthng-slots-')),db=openStore(dir);t.after(async()=>{db.close();await rm(dir,{recursive:true,force:true});});
+ db.prepare('INSERT INTO users(id,email,password,created) VALUES(?,?,?,?)').run('u','u@example.com','unused',0);
+ db.prepare('INSERT INTO accounts(id,user_id,label,created) VALUES(?,?,?,?)').run('a','u','a',0);
+ for(const id of ['one','two'])db.prepare('INSERT INTO sessions(id,user_id,account_id,name,host,port,desired,created) VALUES(?,?,?,?,?,?,?,?)').run(id,'u','a',id,'example.com',25565,id==='one'?1:0,0);
+ const m=new SessionManager(db,{dataDir:dir,tokenKey:token()});assert.equal(m.slots('u'),1);await assert.rejects(m.start('two','u'),/concurrent/);
+ db.prepare("UPDATE users SET plan='pro' WHERE id='u'").run();assert.equal(m.slots('u'),8);await assert.rejects(m.start('two','u'),/account already/);
+ assert.ok(!db.prepare('PRAGMA table_info(sessions)').all().some(c=>/hours|quota|used_time/.test(c.name)));
+});

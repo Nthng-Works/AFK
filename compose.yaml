@@ -1,0 +1,38 @@
+services:
+  afk:
+    container_name: nthng-afk
+    image: nthng-afk:${APP_COMMIT:-latest}
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      APP_COMMIT: ${APP_COMMIT:-local}
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      TRUST_PROXY: '1'
+    volumes:
+      - /opt/nthng-afk/data:/data
+    networks:
+      edge:
+        aliases:
+          - nthng-afk
+    mem_limit: 4g
+    cpus: 2
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+networks:
+  edge:
+    external: true
+    name: fps-portal_default
